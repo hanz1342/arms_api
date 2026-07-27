@@ -142,7 +142,13 @@ class AuthController extends BaseController
      */
     public function me()
     {
-        $profile = $this->buildProfileWithScopes(auth()->user()->id);
+        $user = auth()->user();
+
+        if (empty($user)) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        $profile = $this->buildProfileWithScopes($user->id);
 
         if (empty($profile)) {
             return response()->json(['error' => 'Unauthorized'], 401);
