@@ -84,7 +84,7 @@ class AuthController extends BaseController
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        $profile = DB::table('tbl_user')->where('user_id', auth()->user()->id)->first();
+        $profile = $this->buildProfileWithScopes(auth()->user()->id);
 
         if (empty($profile)) {
             return response()->json(['error' => 'Unauthorized'], 401);
@@ -94,37 +94,61 @@ class AuthController extends BaseController
             return response()->json(['error' => 'Account is deactivated'], 403);
         }
 
-        if ($profile) {
-            $roles = DB::table('roles')->whereIn('id', json_decode($profile->roleIds))->get();
-            
-            if (count($roles) > 0) {
-                $profile->redirect_to = $roles[0]->redirect_to;
-                $profile->accessable_metadata = $roles[0]->accessable_metadata;
-                
-                // Combine all scopes from roles
-                $combinedScopes = [];
-                foreach ($roles as $role) {
-                    $roleScopes = json_decode($role->scopes);
-                    $combinedScopes = array_merge($combinedScopes, $roleScopes);
-                }
-
-                // Remove duplicates (if any)
-                $profile->scopes = array_values(array_unique($combinedScopes));
-            }
-         }
-
         return $this->respondWithToken($token, $profile);
     }
 
     /**
-     * Get the authenticated User.
+     * Build the user's profile record enriched with the combined
+     * scopes/redirect/accessable_metadata from all of their roles.
+     * Shared by login() and me() so both return the same shape.
+     *
+     * @param  int  $userId
+     * @return object|null
+     */
+    protected function buildProfileWithScopes($userId)
+    {
+        $profile = DB::table('tbl_user')->where('user_id', $userId)->first();
+
+        if (empty($profile)) {
+            return null;
+        }
+
+        $roles = DB::table('roles')->whereIn('id', json_decode($profile->roleIds))->get();
+
+        if (count($roles) > 0) {
+            $profile->redirect_to = $roles[0]->redirect_to;
+            $profile->accessable_metadata = $roles[0]->accessable_metadata;
+
+            // Combine all scopes from roles
+            $combinedScopes = [];
+            foreach ($roles as $role) {
+                $roleScopes = json_decode($role->scopes);
+                $combinedScopes = array_merge($combinedScopes, $roleScopes);
+            }
+
+            // Remove duplicates (if any)
+            $profile->scopes = array_values(array_unique($combinedScopes));
+        }
+
+        return $profile;
+    }
+
+    /**
+     * Get the authenticated User, including the same profile/scopes
+     * shape returned by login(). Used by the frontend to refresh the
+     * profile cookie (e.g. getScopes()) without a full re-login.
      *
      * @return \Illuminate\Http\JsonResponse
      */
     public function me()
     {
-        # Here we just get information about current user
-        return response()->json(auth()->user());
+        $profile = $this->buildProfileWithScopes(auth()->user()->id);
+
+        if (empty($profile)) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        return response()->json($profile);
     }
 
     /**
